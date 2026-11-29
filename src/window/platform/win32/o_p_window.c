@@ -2,7 +2,6 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <dwmapi.h>
-#include <Xinput.h>
 
 #include "o_log.h"
 #include "o_window.h"
@@ -272,19 +271,8 @@ bool window_poll_events(void) {
         if (w->hwnd && w->callbacks.on_refresh) w->callbacks.on_refresh(w, w->userdata);
     }
 
-    for (DWORD controllerIndex = 0; controllerIndex < XUSER_MAX_COUNT; controllerIndex++) {
-        XINPUT_STATE controllerState;
-        if (XInputGetState(controllerIndex, &controllerState) == ERROR_SUCCESS) {
-            // LOG_ERROR("Controller[%lu] is connected", controllerIndex);
-            //controllerState.dwPacketNumber see if packet number increments too rapidly
-            // XINPUT_GAMEPAD * pad = &controllerState.Gamepad;
-            OInputEvent event = input_translate_gamepad_event(&controllerState);
-            input_dispatch_event(event);
-        } else {
-            // LOG_ERROR("Controller[%lu] is not connected", controllerIndex);
-        }
-    }
-
+    OInputEvent event = input_get_translated_gamepad_event();
+    input_dispatch_event(event);
 
     g_xOffset++;
     g_yOffset++;

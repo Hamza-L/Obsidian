@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
     OImage rt = render_target_create(renderer, width, height);
     if (HANDLE_IS_NULL(rt)) {
         LOG_ERROR("failed to create image\n");
-        return 0;
+        // return 0;
     }
 
     renderData.renderTarget = rt;

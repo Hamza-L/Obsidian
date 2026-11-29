@@ -129,8 +129,11 @@ typedef struct OMouseScrollEvent {
 typedef struct OGamepadEvent {
     int16_t lthumb_x, lthumb_y;
     int16_t rthumb_x, rthumb_y;
+
     uint8_t  ltrigger, rtrigger;
     uint16_t button;
+    uint16_t online;
+    uint16_t index;
 } OGamepadEvent;
 
 typedef void (*OnKeyFn)(OInputSubscriber *input, OKeyEvent event, void *user_data);

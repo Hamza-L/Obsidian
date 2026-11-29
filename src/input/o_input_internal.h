@@ -4,6 +4,7 @@
 #include "o_input.h"
 
 enum{ MAX_INPUT_SUBSCRIBERS = 8};
+enum{ MAX_GAMEPAD_CONTROLLERS = 4};
 
 typedef enum OInputEventKind {
     O_INPUT_NONE,
@@ -25,7 +26,7 @@ typedef struct OInputEvent {
         OMouseMoveEvent move;
         OMouseButtonEvent button;
         OMouseScrollEvent scroll;
-        OGamepadEvent gamepad;
+        OGamepadEvent gamepad[MAX_GAMEPAD_CONTROLLERS];
     } data;
 } OInputEvent;
 
@@ -33,9 +34,9 @@ void input_platform_init(void);
 
 // used the respective platform to push events to our input backend
 OInputEvent input_translate_event(void *platformEvent);
-OInputEvent input_translate_gamepad_event(void *platformGamepadEvent);
+OInputEvent input_get_translated_gamepad_event(void);
 void input_dispatch_event(OInputEvent event); //definition in TU o_input.c
 
-void input_get_printed_gamepad_event(OInputEvent event, char *buffer, size_t *size);
+void input_get_printed_gamepad_event(OGamepadEvent event, char *buffer, size_t *size);
 
 #endif
