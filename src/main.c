@@ -50,6 +50,7 @@ static OImage render_target_create(ORenderer *renderer, int32_t width, int32_t h
 }
 
 static void on_resize(OWindow *window, int32_t width, int32_t height, void *user) {
+    (void)window;
     struct RenderData *data = (struct RenderData *)user;
     window_get_pixel_size(window, &width, &height);
     renderer_surface_update(data->renderer, data->surface, (OSurfaceDesc){.width = width, .height = height, .present_mode = O_PRESENT_VSYNC});
@@ -68,7 +69,7 @@ int main(int argc, char **argv) {
 
     log_set_level(O_LOG_DEBUG);
 
-    OWindow * window = window_create((OWindowDesc){.width = WINDOW_WIDTH, .height = WINDOW_HEIGHT, .x = 0, .y = 0, .title = "Obsidian", .transparent = true, .undecorated = true});
+    OWindow * window = window_create((OWindowDesc){.width = WINDOW_WIDTH, .height = WINDOW_HEIGHT, .x = 0, .y = 0, .title = "Obsidian"});
     input_subscribe((OInputCallbacks){.on_key_down = on_key }, window);
 
     ORenderer *renderer = renderer_create((ORendererDesc){0});
