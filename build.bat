@@ -97,7 +97,7 @@ rem --- %1 = root source, %2 = output executable -------------------------------
 :build_exe
 echo BUILD %~2
 if "%V%"=="1" echo clang %CFLAGS% %1 -o %2 %LDFLAGS% %LDLIBS%
-clang %CFLAGS% %1 -o %2 %LDFLAGS% %LDLIBS%
+clang %CFLAGS% %1 src\asm\test.s -o %2 %LDFLAGS% %LDLIBS%
 exit /b %errorlevel%
 
 rem --- %1 = tool, %2 = install hint ------------------------------------------
