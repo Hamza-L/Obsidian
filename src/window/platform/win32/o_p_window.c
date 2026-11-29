@@ -278,6 +278,8 @@ bool window_poll_events(void) {
             // LOG_ERROR("Controller[%lu] is connected", controllerIndex);
             //controllerState.dwPacketNumber see if packet number increments too rapidly
             // XINPUT_GAMEPAD * pad = &controllerState.Gamepad;
+            OInputEvent event = input_translate_gamepad_event(&controllerState);
+            input_dispatch_event(event);
         } else {
             // LOG_ERROR("Controller[%lu] is not connected", controllerIndex);
         }

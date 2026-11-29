@@ -72,6 +72,29 @@ static inline OMouseButton map_mouse_button(UINT msg) {
     }
 }
 
+static inline OGamepadButton map_gamepad_button(u16 gamepad) {
+    u16 input = 0;
+    if(gamepad & XINPUT_GAMEPAD_DPAD_UP) input |= O_GAMEPAD_UP;
+    if(gamepad & XINPUT_GAMEPAD_DPAD_DOWN) input |= O_GAMEPAD_DOWN;
+    if(gamepad & XINPUT_GAMEPAD_DPAD_LEFT) input |= O_GAMEPAD_LEFT;
+    if(gamepad & XINPUT_GAMEPAD_DPAD_RIGHT) input |= O_GAMEPAD_RIGHT;
+
+    if(gamepad & XINPUT_GAMEPAD_START) input |= O_GAMEPAD_START;
+    if(gamepad & XINPUT_GAMEPAD_BACK) input |= O_GAMEPAD_BACK;
+
+    if(gamepad & XINPUT_GAMEPAD_LEFT_THUMB) input |= O_GAMEPAD_LEFT_THUMB;
+    if(gamepad & XINPUT_GAMEPAD_RIGHT_THUMB) input |= O_GAMEPAD_RIGHT_THUMB;
+
+    if(gamepad & XINPUT_GAMEPAD_LEFT_SHOULDER) input |= O_GAMEPAD_LEFT_SHOULDER;
+    if(gamepad & XINPUT_GAMEPAD_RIGHT_SHOULDER) input |= O_GAMEPAD_RIGHT_SHOULDER;
+
+    if(gamepad & XINPUT_GAMEPAD_A) input |= O_GAMEPAD_A;
+    if(gamepad & XINPUT_GAMEPAD_B) input |= O_GAMEPAD_B;
+    if(gamepad & XINPUT_GAMEPAD_X) input |= O_GAMEPAD_X;
+    if(gamepad & XINPUT_GAMEPAD_Y) input |= O_GAMEPAD_Y;
+    return input;
+}
+
 static inline OInputEvent translate_key(OInputEventKind kind, WPARAM wparam, LPARAM lparam) {
     return (OInputEvent){
         .kind = kind,
@@ -147,6 +170,20 @@ static inline OInputEvent translate_scroll(UINT msg, WPARAM wparam) {
     };
 }
 
+static inline OInputEvent translate_gamepad_input(XINPUT_GAMEPAD gamepad) {
+    return (OInputEvent){
+        .kind = O_INPUT_GAMEPAD, .data.gamepad = {
+            .button = map_gamepad_button(gamepad.wButtons),
+            .ltrigger = gamepad.bLeftTrigger,
+            .rtrigger = gamepad.bRightTrigger,
+            .lthumb_x = gamepad.sThumbLX,
+            .lthumb_y = gamepad.sThumbLY,
+            .rthumb_x = gamepad.sThumbRX,
+            .rthumb_y = gamepad.sThumbRY
+        },
+    };
+}
+
 OInputEvent input_translate_event(void *platformEvent) {
     const MSG *msg = platformEvent;
     OInputEvent event = {0};
@@ -170,6 +207,85 @@ OInputEvent input_translate_event(void *platformEvent) {
     default: break;
     }
     return event;
+}
+
+OInputEvent input_translate_gamepad_event(void *platformGamepadEvent) {
+    XINPUT_STATE *controllerState = platformGamepadEvent;
+    return translate_gamepad_input(controllerState->Gamepad);
+}
+
+void input_get_printed_gamepad_event(OInputEvent event, char *buffer, size_t *size) {
+    enum { MAX_LINE_LENGTH = 15 };
+    if (!buffer) {
+        if(size) *size = (MAX_LINE_LENGTH * 9) + 1;
+        return;
+    }
+
+    char line1[MAX_LINE_LENGTH]  = "gamepad-------\n";
+    char line2[MAX_LINE_LENGTH]  = "oooo oooo     \n";
+    char line3[MAX_LINE_LENGTH]  = " o          o \n";
+    char line4[MAX_LINE_LENGTH]  = " o          o \n";
+    char line5[MAX_LINE_LENGTH]  = "    o    o    \n";
+    char line6[MAX_LINE_LENGTH]  = "   ooo  ooo   \n";
+    char line7[MAX_LINE_LENGTH]  = "    o    o    \n";
+    char line8[MAX_LINE_LENGTH]  = "start  :      \n";
+    char line9[MAX_LINE_LENGTH]  = "back   :      \n";
+
+    int ltrigger  = event.data.gamepad.ltrigger / (UINT8_MAX / 9);
+    int rtrigger  = event.data.gamepad.rtrigger / (UINT8_MAX / 9);
+
+    if(ltrigger > 0) line3[1] = '0' + ltrigger;
+    if(rtrigger > 0) line3[12] = '0' + rtrigger;
+
+    int lthumbx   = event.data.gamepad.lthumb_x / (INT16_MAX / 9);
+    int lthumby   = event.data.gamepad.lthumb_y / (INT16_MAX / 9);
+
+    if(lthumbx > 0) line6[5] = '0' + lthumbx;
+    else if(lthumbx < 0) line6[3] = '0' + (-lthumbx);
+
+    if(lthumby > 0) line5[4] = '0' + lthumby;
+    else if(lthumby < 0) line7[4] = '0' + (-lthumby);
+
+    int rthumbx   = event.data.gamepad.rthumb_x / (INT16_MAX / 9);
+    int rthumby   = event.data.gamepad.rthumb_y / (INT16_MAX / 9);
+
+    if(rthumbx > 0) line6[10] = '0' + rthumbx;
+    else if(rthumbx < 0) line6[8] = '0' + (-rthumbx);
+
+    if(rthumby > 0) line5[9] = '0' + rthumby;
+    else if(rthumby < 0) line7[9] = '0' + (-rthumby);
+
+    if(event.data.gamepad.button & O_GAMEPAD_UP) line2[5] = '^';
+    if(event.data.gamepad.button & O_GAMEPAD_DOWN) line2[6] = 'v';
+    if(event.data.gamepad.button & O_GAMEPAD_LEFT) line2[7] = '<';
+    if(event.data.gamepad.button & O_GAMEPAD_RIGHT) line2[8] = '>';
+
+    if(event.data.gamepad.button & O_GAMEPAD_START) line8[9] = 'x';
+    if(event.data.gamepad.button & O_GAMEPAD_BACK) line9[9] = 'x';
+
+    if(event.data.gamepad.button & O_GAMEPAD_LEFT_THUMB) line6[4] = 'x';
+    if(event.data.gamepad.button & O_GAMEPAD_RIGHT_THUMB) line6[9] = 'x';
+
+    if(event.data.gamepad.button & O_GAMEPAD_LEFT_SHOULDER) line4[1] = 's';
+    if(event.data.gamepad.button & O_GAMEPAD_RIGHT_SHOULDER) line4[12] = 's';
+
+    if(event.data.gamepad.button & O_GAMEPAD_A) line2[0] = 'A';
+    if(event.data.gamepad.button & O_GAMEPAD_B) line2[1] = 'B';
+    if(event.data.gamepad.button & O_GAMEPAD_X) line2[2] = 'X';
+    if(event.data.gamepad.button & O_GAMEPAD_Y) line2[3] = 'Y';
+
+    for (int i = 0; i < MAX_LINE_LENGTH; i++) {
+        buffer[i + 0  * MAX_LINE_LENGTH] = line1[i];
+        buffer[i + 1  * MAX_LINE_LENGTH] = line2[i];
+        buffer[i + 2  * MAX_LINE_LENGTH] = line3[i];
+        buffer[i + 3  * MAX_LINE_LENGTH] = line4[i];
+        buffer[i + 4  * MAX_LINE_LENGTH] = line5[i];
+        buffer[i + 5  * MAX_LINE_LENGTH] = line6[i];
+        buffer[i + 6  * MAX_LINE_LENGTH] = line7[i];
+        buffer[i + 7  * MAX_LINE_LENGTH] = line8[i];
+        buffer[i + 8  * MAX_LINE_LENGTH] = line9[i];
+    }
+    buffer[9 * MAX_LINE_LENGTH] = '\0';
 }
 
 // not needed for win32. oinput is coupled to owindow in win32 which owns the wndproc

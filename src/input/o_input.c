@@ -4,6 +4,7 @@
 #include "input/o_input_internal.h"
 
 #include <string.h>
+#include <stdio.h>
 
 #ifndef INPUT_TRACE
 #define INPUT_TRACE 1
@@ -69,6 +70,11 @@ static inline void trace(OInputEvent event) {
     case O_INPUT_MOUSE_SCROLL:
         LOG_DEBUG("scroll   dx=%.2f dy=%.2f", event.data.scroll.delta_x, event.data.scroll.delta_y);
         break;
+    case O_INPUT_GAMEPAD:
+        char out[255];
+        input_get_printed_gamepad_event(event, out, NULL);
+        if(out[0]) fprintf(stderr, "%s", out);
+        break;
     default: break;
     }
 }
@@ -96,6 +102,7 @@ void input_dispatch_event(OInputEvent event) {
         case O_INPUT_MOUSE_DOWN: if (cb->on_mouse_down) cb->on_mouse_down(s, event.data.button, s->user_data); break;
         case O_INPUT_MOUSE_UP: if (cb->on_mouse_up) cb->on_mouse_up(s, event.data.button, s->user_data); break;
         case O_INPUT_MOUSE_SCROLL: if (cb->on_mouse_scroll) cb->on_mouse_scroll(s, event.data.scroll, s->user_data); break;
+        case O_INPUT_GAMEPAD: if(cb->on_gamepad_input) cb->on_gamepad_input(s, event.data.gamepad, s->user_data); break;
         default: break;
         }
     }

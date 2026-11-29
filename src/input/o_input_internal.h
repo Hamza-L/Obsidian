@@ -14,6 +14,7 @@ typedef enum OInputEventKind {
     O_INPUT_MOUSE_DOWN,
     O_INPUT_MOUSE_UP,
     O_INPUT_MOUSE_SCROLL,
+    O_INPUT_GAMEPAD,
 } OInputEventKind;
 
 typedef struct OInputEvent {
@@ -24,6 +25,7 @@ typedef struct OInputEvent {
         OMouseMoveEvent move;
         OMouseButtonEvent button;
         OMouseScrollEvent scroll;
+        OGamepadEvent gamepad;
     } data;
 } OInputEvent;
 
@@ -31,6 +33,9 @@ void input_platform_init(void);
 
 // used the respective platform to push events to our input backend
 OInputEvent input_translate_event(void *platformEvent);
+OInputEvent input_translate_gamepad_event(void *platformGamepadEvent);
 void input_dispatch_event(OInputEvent event); //definition in TU o_input.c
+
+void input_get_printed_gamepad_event(OInputEvent event, char *buffer, size_t *size);
 
 #endif
