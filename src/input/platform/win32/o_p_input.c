@@ -3,6 +3,8 @@
 #include <windowsx.h>
 #include <Xinput.h>
 
+#include <stdio.h>
+
 #include "input/o_input_internal.h"
 #include "core/o_typedefs.h"
 
@@ -23,15 +25,19 @@
 typedef DWORD WINAPI xinput_get_state(DWORD dwUserIndex, XINPUT_STATE* pState);
 typedef DWORD WINAPI xinput_set_state(DWORD dwUserIndex, XINPUT_VIBRATION* pVibration);
 static xinput_get_state *XInputGetState_;
-xinput_get_state *XInputSetState_;
+xinput_set_state *XInputSetState_;
 #define XInputGetState XInputGetState_
 #define XInputSetState XInputSetState_
+
+#define UNUSED(obj) (void)obj
+
+DWORD WINAPI xinput_get_state_stub(DWORD dwUserIndex, XINPUT_STATE *pState) {UNUSED(dwUserIndex); UNUSED(pState); return 0;}
+DWORD WINAPI xinput_set_state_stub(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) {UNUSED(dwUserIndex); UNUSED(pVibration); return 0;}
 
 static struct {
     f32 last_x, last_y;
     bool has_last;
     wchar_t pending_high_surrogate;
-    bool initialized;
 } g_ctx;
 
 static inline u32 utf16_decode_pair(u16 high, u16 low) {
@@ -300,5 +306,25 @@ void input_get_printed_gamepad_event(OGamepadEvent event, char *buffer, size_t *
 }
 
 // not needed for win32. oinput is coupled to owindow in win32 which owns the wndproc
-void input_platform_init(void) {
+bool input_platform_gamepad_init(void) {
+    fprintf(stderr, "Initializing gamepad input system.....\t");
+    XInputGetState_ = xinput_get_state_stub;
+    XInputSetState_ = xinput_set_state_stub;
+
+    HMODULE xinputLib = LoadLibrary(XINPUT_DLL);
+    if (xinputLib) {
+        XInputGetState_ = (xinput_get_state *)GetProcAddress(xinputLib, "XInputGetState");
+        XInputSetState_ = (xinput_set_state *)GetProcAddress(xinputLib, "XInputSetState");
+        fprintf(stderr, "SUCCESS\n");
+        return true;
+    }
+    fprintf(stderr, "FAILED\n");
+    return false;
+}
+
+void input_vibrate_controller(uint32_t controllerIndex, float intensity) {
+    XINPUT_VIBRATION vibration;
+    vibration.wLeftMotorSpeed = UINT16_MAX * intensity;
+    vibration.wLeftMotorSpeed = UINT16_MAX * intensity;
+    XInputSetState(controllerIndex, &vibration);
 }

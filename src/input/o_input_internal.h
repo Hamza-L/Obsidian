@@ -30,7 +30,7 @@ typedef struct OInputEvent {
     } data;
 } OInputEvent;
 
-void input_platform_init(void);
+bool input_platform_gamepad_init(void);
 
 // used the respective platform to push events to our input backend
 OInputEvent input_translate_event(void *platformEvent);
@@ -38,5 +38,7 @@ OInputEvent input_get_translated_gamepad_event(void);
 void input_dispatch_event(OInputEvent event); //definition in TU o_input.c
 
 void input_get_printed_gamepad_event(OGamepadEvent event, char *buffer, size_t *size);
+
+void input_vibrate_controller(uint32_t controllerIndex, float intensity);
 
 #endif

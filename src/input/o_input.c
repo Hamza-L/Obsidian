@@ -10,6 +10,10 @@
 #define INPUT_TRACE 1
 #endif
 
+#ifndef INPUT_GAMEPAD_TRACE
+#define INPUT_GAMEPAD_TRACE 0
+#endif
+
 struct OInputSubscriber {
     OInputCallbacks callbacks;
     void *user_data;
@@ -18,16 +22,27 @@ struct OInputSubscriber {
 
 static struct {
     OInputSubscriber subscribers[MAX_INPUT_SUBSCRIBERS];
-    bool initialized;
+    struct {
+        bool gamepadSystemInitialized;
+    } optional;
 } g_input;
 
 OInputSubscriber *input_subscribe(const OInputCallbacks callbacks, void *user_data) {
+    if (!g_input.optional.gamepadSystemInitialized){
+        g_input.optional.gamepadSystemInitialized = input_platform_gamepad_init();
+    }
+
     for (u32 i = 0; i < MAX_INPUT_SUBSCRIBERS; i++) {
         OInputSubscriber *s = &g_input.subscribers[i];
         if (s->online) continue;
         s->callbacks = callbacks;
         s->user_data = user_data;
         s->online = true;
+
+        if (!g_input.optional.gamepadSystemInitialized) {
+            s->callbacks.on_gamepad_input = NULL; //clear gamepad subscriber if not supported
+            LOG_ERROR("input_subscribe: gamepad input callback added but gamepad input system not initialized");
+        }
         return s;
     }
 
@@ -71,6 +86,7 @@ static inline void trace(OInputEvent event) {
         LOG_DEBUG("scroll   dx=%.2f dy=%.2f", event.data.scroll.delta_x, event.data.scroll.delta_y);
         break;
     case O_INPUT_GAMEPAD:
+        if (!INPUT_GAMEPAD_TRACE) return;
         char out[255];
         for (int i = 0; i < MAX_GAMEPAD_CONTROLLERS; i++) {
             if(event.data.gamepad[i].online) input_get_printed_gamepad_event(event.data.gamepad[i], out, NULL);
@@ -88,7 +104,7 @@ static inline void dispatch_text(OInputSubscriber *s, OTextEvent text) {
 
 void input_dispatch_event(OInputEvent event) {
     if(event.kind == O_INPUT_NONE) return;
-    trace(event);
+    if(event.kind == O_INPUT_GAMEPAD && g_input.optional.gamepadSystemInitialized) trace(event);
     for (u32 i = 0; i < MAX_INPUT_SUBSCRIBERS; i++) {
         OInputSubscriber *s = &g_input.subscribers[i];
         if (!s->online) continue;

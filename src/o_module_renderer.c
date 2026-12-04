@@ -1,5 +1,3 @@
-#include "renderer/o_renderer.c"
-
 #if defined(__APPLE__)
 #include "renderer/backend/metal/o_b_renderer.m"
 #elif defined(_WIN32)

@@ -1,6 +1,8 @@
 #include "o_log.h"
 
-#include "renderer/backend/vulkan/o_b_renderer_internal.h"
+#include "o_renderer.h"
+#include "o_file.h"
+#include "renderer/backend/vulkan/o_b_renderer_internal_types.h"
 #include "core/o_typedefs.h"
 
 #include <stdlib.h>
@@ -92,20 +94,46 @@ static bool device_has_extensions(VkPhysicalDevice device, const char *deviceNam
 
 static bool instance_has_extensions(const char *const *names, u32 count) {
     if (count == 0) return true;
-    u32 available = 0;
-    if (vkEnumerateInstanceExtensionProperties(NULL, &available, NULL) != VK_SUCCESS) return false;
-    VkExtensionProperties *props = calloc(available, sizeof *props);
-    if (!props) return false;
-    vkEnumerateInstanceExtensionProperties(NULL, &available, props);
+    u32 nAvailExts = 0;
+    if (vkEnumerateInstanceExtensionProperties(NULL, &nAvailExts, NULL) != VK_SUCCESS) return false;
+    VkExtensionProperties *availExts = calloc(nAvailExts, sizeof *availExts);
+    if (!availExts) return false;
+    vkEnumerateInstanceExtensionProperties(NULL, &nAvailExts, availExts);
 
     bool all_found = true;
     for (u32 i = 0; i < count && all_found; i++) {
         bool found = false;
-        for (u32 j = 0; j < available && !found; j++) found = strcmp(props[j].extensionName, names[i]) == 0;
+        for (u32 j = 0; j < nAvailExts && !found; j++) found = strcmp(availExts[j].extensionName, names[i]) == 0;
         all_found = found;
         if (!found) LOG_ERROR("required Vulkan instance extension not available: %s", names[i]);
     }
-    free(props);
+    free(availExts);
+    return all_found;
+}
+
+static bool instance_has_requested_layers(const char *const *names, u32 count) {
+    if (count == 0) return true;
+
+    VkLayerProperties *availLayers = NULL;
+    u32 nAvailLayers = 0;
+
+    vkEnumerateInstanceLayerProperties(&nAvailLayers, NULL);
+    if (nAvailLayers > 0) {
+        availLayers = (VkLayerProperties *)calloc(nAvailLayers, sizeof(VkLayerProperties));
+        if (availLayers) {
+            vkEnumerateInstanceLayerProperties(&nAvailLayers, availLayers);
+        }
+    }
+
+    bool all_found = true;
+    for (u32 i = 0; i < count && all_found; i++) {
+        bool found = false;
+        for (u32 j = 0; j < nAvailLayers && !found; j++) found = strcmp(availLayers[j].layerName, names[i]) == 0;
+        all_found = found;
+        if (!found) LOG_ERROR("required Vulkan instance extension not available: %s", names[i]);
+    }
+
+    free(availLayers);
     return all_found;
 }
 
@@ -167,71 +195,68 @@ static bool device_supports_required_features(VkPhysicalDevice device, const VkP
     return ok;
 }
 
-bool create_default_graphics_pipeline(void) {
-    return false;
+bool create_default_graphics_pipeline(ORenderer * renderer) {
+    size_t dataSize = 0;
+    file_read("src/shader/vert.glsl", NULL, &dataSize);
+    u8 *vertSource = malloc(dataSize);
+    file_read("src/shader/vert.glsl", vertSource, &dataSize);
+
+    OShader vert = renderer_shader_create(renderer, (OShaderDesc){
+        .stage = O_SHADER_VERTEX,
+        .entry = "main",
+        .sourceSize = dataSize,
+        .data.source = vertSource
+    });
+
+    free(vertSource);
+    return vert.id != 0;
 }
 
 ORenderer *renderer_create(ORendererDesc desc) {
     (void)desc;
-    memset(&g_renderer, 0, sizeof(g_renderer));
-
-    g_renderer.shaderPool = memory_pool_create(sizeof(OShaderSlot), MAX_SHADER_COUNT);
-    g_renderer.imagePool = memory_pool_create(sizeof(OImageSlot), MAX_TEXTURE_COUNT);
-
-    VkLayerProperties *availLayers = NULL;
-    u32 nAvailLayers = 0;
+    renderer_destroy(&g_renderer);
 
     const u32 nReqInstanceExts = COUNT_OF(k_instance_extensions);
     const u32 nReqDeviceExts = COUNT_OF(k_device_extensions);
+    const char *requestedLayer[] = {"VK_LAYER_KHRONOS_validation"};
+    const char *debug_utils = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+
+    HMODULE vulkanLib;
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice physDevice = VK_NULL_HANDLE;
+    VkDevice logicalDevice = VK_NULL_HANDLE;
+    VkQueue graphicsQueue = VK_NULL_HANDLE;
+    VkQueue transferQueue = VK_NULL_HANDLE;
+    u32 graphicsqfi = UINT32_MAX;
+    u32 transferqfi = UINT32_MAX;
+    VkCommandPool cmdPool = VK_NULL_HANDLE;
 
     // load the vulkan dll
-    if (!g_renderer.vulkanLib) {
-        if (!vk_load_lib(&g_renderer.vulkanLib)) {
-            LOG_ERROR("renderer_create(): Failed to load vulkan lib");
-            renderer_destroy(&g_renderer);
-            return NULL;
-        }
-    }
-
-    if (!instance_has_extensions(k_instance_extensions, nReqInstanceExts)) {
-        renderer_destroy(&g_renderer);
-        return NULL;
+    if (!vk_load_lib(&vulkanLib)) {
+        LOG_ERROR("renderer_create(): Failed to load vulkan lib");
+        goto return_err;
     }
 
     const char *extensions[32];
     u32 nExt = 0;
-    for (u32 i = 0; i < nReqInstanceExts; i++) extensions[nExt++] = k_instance_extensions[i];
-
-    vkEnumerateInstanceLayerProperties(&nAvailLayers, NULL);
-    if (nAvailLayers > 0) {
-        availLayers = (VkLayerProperties *)calloc(nAvailLayers, sizeof(VkLayerProperties));
-        if (availLayers) {
-            vkEnumerateInstanceLayerProperties(&nAvailLayers, availLayers);
-        }
+    if (instance_has_extensions(k_instance_extensions, nReqInstanceExts)) {
+        for (u32 i = 0; i < nReqInstanceExts; i++)
+            extensions[nExt++] = k_instance_extensions[i];
+    } else {
+        goto return_err;
     }
 
-    /* Best-effort validation support. */
-    const char *layers[4];
-    u32 nLayers = 0;
+    bool validationLayerSupported = false;
     if (RENDERER_VALIDATION) {
-        const char *val_layer = "VK_LAYER_KHRONOS_validation";
-        bool has_val_layer = false;
-        for (u32 i = 0; i < nAvailLayers && availLayers; i++) {
-            if (strcmp(availLayers[i].layerName, val_layer) == 0) {
-                has_val_layer = true;
-                break;
+        if (instance_has_requested_layers(requestedLayer, 1)) {
+            if (instance_has_extensions(&debug_utils, 1)) {
+                extensions[nExt++] = debug_utils;
+                validationLayerSupported = true;
             }
-        }
-        if (has_val_layer) {
-            layers[nLayers++] = val_layer;
-
-            const char *debug_utils = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
-            if (instance_has_extensions(&debug_utils, 1)) extensions[nExt++] = debug_utils;
         } else {
             LOG_WARN("validation requested but VK_LAYER_KHRONOS_validation not available");
         }
     }
-    free(availLayers);
 
     VkApplicationInfo appInfo;
     memset(&appInfo, 0, sizeof(appInfo));
@@ -240,7 +265,7 @@ ORenderer *renderer_create(ORendererDesc desc) {
     appInfo.applicationVersion = VK_MAKE_VERSION(0, 0, 1);
     appInfo.pEngineName = "Obsidian";
     appInfo.engineVersion = VK_MAKE_VERSION(0, 0, 1);
-    appInfo.apiVersion = VK_API_VERSION_1_4;
+    appInfo.apiVersion = VK_API_VERSION_1_2;
 
     VkInstanceCreateInfo ici;
     memset(&ici, 0, sizeof(ici));
@@ -248,47 +273,41 @@ ORenderer *renderer_create(ORendererDesc desc) {
     ici.pApplicationInfo = &appInfo;
     ici.enabledExtensionCount = nExt;
     ici.ppEnabledExtensionNames = extensions;
-    ici.enabledLayerCount = nLayers;
-    ici.ppEnabledLayerNames = nLayers ? layers : NULL;
-
-    VkResult res = vkCreateInstance(&ici, NULL, &g_renderer.instance);
-    if (res != VK_SUCCESS || g_renderer.instance == VK_NULL_HANDLE) {
-        LOG_ERROR("renderer_create: vkCreateInstance failed: VkResult %d", (int)res);
-        renderer_destroy(&g_renderer);
-        return NULL;
+    if (validationLayerSupported) {
+        ici.enabledLayerCount = 1;
+        ici.ppEnabledLayerNames = requestedLayer;
     }
 
-    if (!vk_load_instance_fns(g_renderer.instance)) {
+    VkResult res = vkCreateInstance(&ici, NULL, &instance);
+    if (res != VK_SUCCESS || instance == VK_NULL_HANDLE) {
+        LOG_ERROR("renderer_create: vkCreateInstance failed: VkResult %d", (int)res);
+        goto return_err;
+    }
+
+    if (!vk_load_instance_fns(instance)) {
         LOG_ERROR("renderer_create: failed to load vulkan functions ");
-        renderer_destroy(&g_renderer);
-        return NULL;
+        goto return_err;
     }
 
     u32 npd = 0;
-    res = vkEnumeratePhysicalDevices(g_renderer.instance, &npd, NULL);
+    res = vkEnumeratePhysicalDevices(instance, &npd, NULL);
     if (res != VK_SUCCESS || npd == 0) {
         LOG_ERROR("vkEnumeratePhysicalDevices failed or no devices (vr=%d)", (int)res);
-        renderer_destroy(&g_renderer);
-        return NULL;
+        goto return_err;
     }
 
     VkPhysicalDevice physDevices[MAX_PHYS_DEVICES];
     if (npd > MAX_PHYS_DEVICES) npd = MAX_PHYS_DEVICES;
-    res = vkEnumeratePhysicalDevices(g_renderer.instance, &npd, physDevices);
+    res = vkEnumeratePhysicalDevices(instance, &npd, physDevices);
     if (res != VK_SUCCESS && res != VK_INCOMPLETE) {
         LOG_ERROR("vkEnumeratePhysicalDevices failed or no devices (vr=%d)", (int)res);
-        renderer_destroy(&g_renderer);
-        return NULL;
+        goto return_err;
     }
 
-    u32 graphicsqfi = UINT32_MAX;
-    u32 transferqfi = UINT32_MAX;
-    VkPhysicalDevice physd = VK_NULL_HANDLE;
     for (u32 i = 0; i < npd && i < MAX_PHYS_DEVICES; i++) {
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(physDevices[i], &props);
-        LOG_INFO("checking GPU: %s (Vulkan %u.%u.%u)", props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion),
-                 VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion));
+        LOG_INFO("checking GPU: %s (Vulkan %u.%u.%u)", props.deviceName, VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion));
 
         bool suitable = device_has_extensions(physDevices[i], props.deviceName, k_device_extensions, nReqDeviceExts);
         suitable = device_supports_required_features(physDevices[i], &props) && suitable;
@@ -302,7 +321,7 @@ ORenderer *renderer_create(ORendererDesc desc) {
 
         VkQueueFamilyProperties *qfs = (VkQueueFamilyProperties *)calloc(nqfi, sizeof(VkQueueFamilyProperties));
         if (!qfs) {
-            LOG_ERROR("renderer_create(): failed to allocate memory\n");
+            LOG_ERROR("renderer_create(): failed to allocate memory");
             continue;
         }
 
@@ -324,22 +343,16 @@ ORenderer *renderer_create(ORendererDesc desc) {
 
         if (graphicsqfi != UINT32_MAX) {
             if (transferqfi == UINT32_MAX) transferqfi = graphicsqfi;
-            physd = physDevices[i];
+            physDevice = physDevices[i];
             break;
         }
         LOG_WARN("%s: no graphics queue family", props.deviceName);
     }
 
-    if (physd == VK_NULL_HANDLE) {
+    if (physDevice == VK_NULL_HANDLE) {
         LOG_ERROR("renderer_create(): no suitable Vulkan physical device found (need Vulkan 1.3, bindless features, D3D12 fence import and a graphics queue)");
-        renderer_destroy(&g_renderer);
-        return NULL;
-    } else {
-        g_renderer.physDevice = physd;
-        g_renderer.queue.graphicsqfi = graphicsqfi;
-        g_renderer.queue.transferqfi = transferqfi;
+        goto return_err;
     }
-
 
     const float prio = 1.0f;
     VkDeviceQueueCreateInfo qci[2];
@@ -362,6 +375,7 @@ ORenderer *renderer_create(ORendererDesc desc) {
         .synchronization2 = VK_TRUE,
         .dynamicRendering = VK_TRUE,
     };
+
     VkPhysicalDeviceVulkan12Features enabled12 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
         .pNext = &enabled13,
@@ -384,44 +398,58 @@ ORenderer *renderer_create(ORendererDesc desc) {
     dci.enabledExtensionCount = nReqDeviceExts;
     dci.ppEnabledExtensionNames = k_device_extensions;
 
-    res = vkCreateDevice(g_renderer.physDevice, &dci, NULL, &g_renderer.device);
-    if (res != VK_SUCCESS || g_renderer.device == VK_NULL_HANDLE) {
+    res = vkCreateDevice(physDevice, &dci, NULL, &logicalDevice);
+    if (res != VK_SUCCESS || logicalDevice == VK_NULL_HANDLE) {
         LOG_ERROR("vkCreateDevice failed (vr=%d)", (int)res);
-        renderer_destroy(&g_renderer);
-        return NULL;
+        goto return_err;
     }
 
-    if (!vk_load_device_fns(g_renderer.device)) {
+    if (!vk_load_device_fns(logicalDevice)) {
         LOG_ERROR("failed to load Vulkan device functions");
-        renderer_destroy(&g_renderer);
-        return NULL;
+        goto return_err;
     }
 
-    vkGetDeviceQueue(g_renderer.device, graphicsqfi, 0, &g_renderer.queue.graphics);
-    if (g_renderer.queue.graphics == VK_NULL_HANDLE) {
+    vkGetDeviceQueue(logicalDevice, graphicsqfi, 0, &graphicsQueue);
+    if (graphicsQueue == VK_NULL_HANDLE) {
         LOG_ERROR("vkGetDeviceQueue returned NULL queue");
-        renderer_destroy(&g_renderer);
-        return NULL;
+        goto return_err;
     }
 
     if (transferqfi != graphicsqfi) {
-        vkGetDeviceQueue(g_renderer.device, transferqfi, 0, &g_renderer.queue.transfer);
-        if (g_renderer.queue.transfer == VK_NULL_HANDLE) {
+        vkGetDeviceQueue(logicalDevice, transferqfi, 0, &transferQueue);
+        if (transferQueue == VK_NULL_HANDLE) {
             LOG_ERROR("vkGetDeviceQueue returned NULL queue");
-            renderer_destroy(&g_renderer);
-            return NULL;
+            goto return_err;
         }
     } else {
-        g_renderer.queue.transfer = g_renderer.queue.graphics;
+        transferQueue = graphicsQueue;
     }
 
-    if (!create_command_pool(g_renderer.device, g_renderer.queue.graphicsqfi, &g_renderer.cmdPool)) {
+    if (!create_command_pool(logicalDevice, graphicsqfi, &cmdPool)) {
         LOG_ERROR("failed to create command pool");
-        renderer_destroy(&g_renderer);
-        return NULL;
+        goto return_err;
     }
+
+
+    g_renderer.shaderPool = memory_pool_create(sizeof(OShaderSlot), MAX_SHADER_COUNT);
+    g_renderer.imagePool = memory_pool_create(sizeof(OImageSlot), MAX_TEXTURE_COUNT);
+    g_renderer.vulkanLib = vulkanLib;
+    g_renderer.instance = instance;
+    g_renderer.physDevice = physDevice;
+    g_renderer.device = logicalDevice;
+    g_renderer.queue.graphics = graphicsQueue;
+    g_renderer.queue.transfer = transferQueue;
+    g_renderer.queue.graphicsqfi = graphicsqfi;
+    g_renderer.queue.transferqfi = transferqfi;
+    g_renderer.cmdPool = cmdPool;
+
+    create_default_graphics_pipeline(&g_renderer);
 
     return &g_renderer;
+
+ return_err:
+    renderer_destroy(&g_renderer);
+    return NULL;
 }
 
 static void surface_slot_release(ORenderer *renderer, OSurfaceSlot *surfaceSlot) {
@@ -466,10 +494,13 @@ void renderer_destroy(ORenderer *renderer) {
 
 
 void renderer_wait_idle(ORenderer *renderer) {
+    if(!renderer) return;
     vkDeviceWaitIdle(renderer->device);
 }
 
 bool renderer_begin_frame(ORenderer *renderer, OSurface surface) {
+    if(!renderer) return false;
+
     OSurfaceSlot *surfaceSlot = surface_slot_get(renderer, surface);
     if (!surfaceSlot || renderer->currentSurface) {
         LOG_WARN("renderer_begin_frame: surface is destroyed or a frame is already in progress");
@@ -594,7 +625,7 @@ void renderer_image_destroy(ORenderer *renderer, OImage image) {
 }
 
 OSurface renderer_surface_create(ORenderer *renderer, void *native_window_handle, OSurfaceDesc desc) {
-
+    if(!renderer) return (OSurface){0};
     // get the first free surface slot
     i32 freeID = 0;
     for (int i = 0; i < MAX_SURFACE_COUNT; i++) {
@@ -606,20 +637,20 @@ OSurface renderer_surface_create(ORenderer *renderer, void *native_window_handle
 
     // return if all slots are busy
     if (!freeID) {
-        LOG_WARN("OUT OF CAPACITY: attempting to create a surface beyond the capacity[8]\n");
+        LOG_WARN("OUT OF CAPACITY: attempting to create a surface beyond the capacity[8]");
         return (OSurface){0};
     }
 
     OSurfaceSlot *surfaceSlot = &renderer->surfaceList.data[freeID - 1];
     surfaceSlot->swapchain = swapchain_create(native_window_handle, (SwapchainDesc){.device = g_renderer.device, .physDevice = g_renderer.physDevice, .instance = g_renderer.instance});
     if (!surfaceSlot->swapchain) {
-        LOG_ERROR("renderer_surface_create: failed to create swapchain\n");
+        LOG_ERROR("renderer_surface_create: failed to create swapchain");
         return (OSurface){0};
     }
 
     if (!create_command_buffers(renderer->device, renderer->cmdPool, surfaceSlot->cmdBuffer, MAX_FRAMES_IN_FLIGHT) ||
         !create_fences(renderer->device, surfaceSlot->fences, MAX_FRAMES_IN_FLIGHT)) {
-        LOG_ERROR("renderer_surface_create: failed to create the frame command buffers and fences\n");
+        LOG_ERROR("renderer_surface_create: failed to create the frame command buffers and fences");
         surface_slot_release(renderer, surfaceSlot);
         return (OSurface){0};
     }
@@ -638,7 +669,7 @@ OSurface renderer_surface_create(ORenderer *renderer, void *native_window_handle
 void renderer_surface_update(ORenderer *renderer, OSurface surface, OSurfaceDesc desc) {
     OSurfaceSlot *surfaceSlot = surface_slot_get(renderer, surface);
     if (!surfaceSlot) {
-        LOG_WARN("renderer_surface_update: surface is destroyed\n");
+        LOG_WARN("renderer_surface_update: surface is destroyed");
         return;
     }
 
@@ -648,17 +679,17 @@ void renderer_surface_update(ORenderer *renderer, OSurface surface, OSurfaceDesc
 void renderer_surface_destroy(ORenderer *renderer, OSurface surface) {
     OSurfaceSlot *surfaceSlot = surface_slot_get(renderer, surface);
     if (!surfaceSlot) {
-        LOG_WARN("attempting to destroy an already destroyed surface\n");
+        LOG_WARN("attempting to destroy an already destroyed surface");
         return;
     }
     if (surfaceSlot == renderer->currentSurface) {
-        LOG_WARN("renderer_surface_destroy: surface is in a frame, end the frame first\n");
+        LOG_WARN("renderer_surface_destroy: surface is in a frame, end the frame first");
         return;
     }
 
     VkResult vr = vkWaitForFences(renderer->device, MAX_FRAMES_IN_FLIGHT, surfaceSlot->fences, VK_TRUE, 5000000000ull);
     if (vr != VK_SUCCESS) {
-        LOG_WARN("GPU has been busy with the surface for longer than 5s (vr=%d)\n", (int)vr);
+        LOG_WARN("GPU has been busy with the surface for longer than 5s (vr=%d)", (int)vr);
     }
 
     surface_slot_release(renderer, surfaceSlot);
@@ -669,7 +700,7 @@ void renderer_surface_blit(ORenderer *renderer, OSurface surface, OImage image) 
     (void)image;
     OSurfaceSlot *surfaceSlot = surface_slot_get(renderer, surface);
     if (!surfaceSlot || surfaceSlot != renderer->currentSurface) {
-        LOG_WARN("renderer_surface_blit: surface is destroyed or not in a frame\n");
+        LOG_WARN("renderer_surface_blit: surface is destroyed or not in a frame");
         return;
     }
 

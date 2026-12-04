@@ -2,8 +2,9 @@
 #include "o_log.h"
 
 #include "core/o_typedefs.h"
+#include <stdio.h>
 
-void read_file(const char *filepath, void *data, u32 *size) {
+void file_read(const char *filepath, u8 *data, size_t *size) {
     FILE *f = fopen(filepath, "rb");
     if (!f) {
         LOG_WARN("cannot open %s", filepath);

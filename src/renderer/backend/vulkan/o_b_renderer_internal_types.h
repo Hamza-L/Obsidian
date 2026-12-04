@@ -3,8 +3,6 @@
 #include "o_renderer.h"
 #include "o_memory.h"
 
-#include "renderer/o_renderer_internal.h"
-#include "renderer/backend/vulkan/o_b_vulkan_loader.h"
 #include "renderer/backend/vulkan/o_b_vulkan_limits.h"
 #include "renderer/backend/vulkan/platform/win32/o_b_p_swapchain.h"
 

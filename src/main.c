@@ -70,28 +70,26 @@ int main(int argc, char **argv) {
     log_set_level(O_LOG_DEBUG);
 
     OWindow * window = window_create((OWindowDesc){.width = WINDOW_WIDTH, .height = WINDOW_HEIGHT, .x = 0, .y = 0, .title = "Obsidian"});
-    input_subscribe((OInputCallbacks){.on_key_down = on_key }, window);
-
     ORenderer *renderer = renderer_create((ORendererDesc){0});
 
     int32_t width, height;
     window_get_pixel_size(window, &width, &height);
     OSurface surface = renderer_surface_create(renderer, window_native_handle(window), (OSurfaceDesc){.width = width, .height = height, .present_mode = O_PRESENT_VSYNC});
 
-    OImage rt = render_target_create(renderer, width, height);
-    if (HANDLE_IS_NULL(rt)) {
-        LOG_ERROR("failed to create image\n");
+    // OImage rt = render_target_create(renderer, width, height);
+    // if (HANDLE_IS_NULL(rt)) {
+        // LOG_ERROR("failed to create image");
         // return 0;
-    }
+    // }
 
-    renderData.renderTarget = rt;
     renderData.renderer = renderer;
     renderData.surface = surface;
     window_set_callbacks(window, (OWindowCallbacks){.on_refresh = on_refresh_render, .on_resize = on_resize}, &renderData);
+    input_subscribe((OInputCallbacks){.on_key_down = on_key }, window);
 
     while (window_poll_events()) {}
 
-    renderer_destroy(renderer);
+    // renderer_destroy(renderer);
     window_destroy(window);
 
     return 0;

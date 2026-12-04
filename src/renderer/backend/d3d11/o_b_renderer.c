@@ -1,6 +1,6 @@
 #include "o_log.h"
 
-#include "renderer/backend/d3d11/o_b_renderer_internal.h"
+#include "renderer/backend/d3d11/o_b_renderer_internal_types.h"
 
 #include "core/o_typedefs.h"
 

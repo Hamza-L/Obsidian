@@ -103,7 +103,7 @@ OColor unpack_bgra(u32 rgba) {
 // }
 
 
-static void color_bitmap_with_gradient(void *data, i32 width, i32 height, i32 offsetX, i32 offsetY) {
+void color_bitmap_with_gradient(void *data, i32 width, i32 height, i32 offsetX, i32 offsetY) {
     u32 *pixel = data;
     for (i32 i = 0; i < height; ++i) {
         for (i32 j = 0; j < width; ++j) {
@@ -134,7 +134,7 @@ static void window_create_bitmap(OWindow* w, i32 width, i32 height) {
     m_commit(w->bitmap.data, dataSize);
 }
 
-static void refresh_window_backbuffer(OWindow *w, HDC dc, i32 width, i32 height) {
+void refresh_window_backbuffer(OWindow *w, HDC dc, i32 width, i32 height) {
     BITMAPINFO bmapInfo = {0};
     bmapInfo.bmiHeader.biSize = sizeof(bmapInfo.bmiHeader);
     bmapInfo.bmiHeader.biWidth = w->bitmap.width;
@@ -171,15 +171,15 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpara
 
     case WM_PAINT: {
         if (!w) break;
-        i32 width = 0, height = 0;
-        window_get_content_size(w, &width, &height);
-        PAINTSTRUCT paint;
-        HDC dc = BeginPaint(hwnd, &paint);
-        if (w->bitmap.data) {
-            color_bitmap_with_gradient(w->bitmap.data, w->bitmap.width, w->bitmap.height, g_xOffset, g_yOffset);
-            refresh_window_backbuffer(w, dc, width, height);
-        }
-        EndPaint(hwnd, &paint);
+        // i32 width = 0, height = 0;
+        // window_get_content_size(w, &width, &height);
+        // PAINTSTRUCT paint;
+        // HDC dc = BeginPaint(hwnd, &paint);
+        // if (w->bitmap.data) {
+        //     color_bitmap_with_gradient(w->bitmap.data, w->bitmap.width, w->bitmap.height, g_xOffset, g_yOffset);
+        //     refresh_window_backbuffer(w, dc, width, height);
+        // }
+        // EndPaint(hwnd, &paint);
         return 0;
     }
 
@@ -246,33 +246,34 @@ bool window_poll_events(void) {
     MSG msg = {0};
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
-        OInputEvent event = input_translate_event(&msg);
         DispatchMessageW(&msg);
+        OInputEvent event = input_translate_event(&msg);
         input_dispatch_event(event);
     }
+
+    OInputEvent event = input_get_translated_gamepad_event();
+    input_dispatch_event(event);
+    input_vibrate_controller(0, event.data.gamepad[0].rtrigger / (float)UINT8_MAX);
 
     for (OWindow *w = g_app.windows; w; w = w->next) {
         if (w->bitmap.data) {
             // NOTE(casey): Since we specified CS_OWNDC, we can just
             // get one device context and use it forever because we
             // are not sharing it with anyone
-            HDC dc = GetDC(w->hwnd);
-            i32 width = 0, height = 0;
-            window_get_content_size(w, &width, &height);
-            if (w->bitmap.width != width || w->bitmap.height != height) {
-                window_create_bitmap(w, width, height);
-            }
+            // HDC dc = GetDC(w->hwnd);
+            // i32 width = 0, height = 0;
+            // window_get_content_size(w, &width, &height);
+            // if (w->bitmap.width != width || w->bitmap.height != height) {
+            //     window_create_bitmap(w, width, height);
+            // }
 
-            color_bitmap_with_gradient(w->bitmap.data, w->bitmap.width, w->bitmap.height, g_xOffset, g_yOffset);
-            refresh_window_backbuffer(w, dc, width, height);
-            ReleaseDC(w->hwnd, dc);
+            // color_bitmap_with_gradient(w->bitmap.data, w->bitmap.width, w->bitmap.height, g_xOffset, g_yOffset);
+            // refresh_window_backbuffer(w, dc, width, height);
+            // ReleaseDC(w->hwnd, dc);
         }
 
         if (w->hwnd && w->callbacks.on_refresh) w->callbacks.on_refresh(w, w->userdata);
     }
-
-    OInputEvent event = input_get_translated_gamepad_event();
-    input_dispatch_event(event);
 
     g_xOffset++;
     g_yOffset++;
