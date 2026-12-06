@@ -12,6 +12,7 @@
 
 #define MAX_SURFACE_COUNT 8
 #define MAX_SHADER_COUNT 256
+#define MAX_SHADER_ENTRY_NAME_LEN 32
 
 typedef struct OShaderSlot OShaderSlot;
 typedef struct OImageSlot OImageSlot;
@@ -55,7 +56,7 @@ struct ORenderer {
 struct OShaderSlot{
     OShaderStage stage;
     VkShaderModule module;
-    bool compiled;
+    char entry[MAX_SHADER_ENTRY_NAME_LEN];
 };
 
 struct OImageSlot{

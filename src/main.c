@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
 
     while (window_poll_events()) {}
 
-    // renderer_destroy(renderer);
+    renderer_destroy(renderer);
     window_destroy(window);
 
     return 0;

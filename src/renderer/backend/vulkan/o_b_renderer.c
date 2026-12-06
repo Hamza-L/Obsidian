@@ -2,8 +2,10 @@
 
 #include "o_renderer.h"
 #include "o_file.h"
-#include "renderer/backend/vulkan/o_b_renderer_internal_types.h"
+#include "renderer/backend/vulkan/o_b_renderer_internal.h"
 #include "core/o_typedefs.h"
+#include "renderer/backend/vulkan/o_b_vulkan_loader.h"
+#include "vulkan/vulkan_core.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -198,15 +200,20 @@ static bool device_supports_required_features(VkPhysicalDevice device, const VkP
 bool create_default_graphics_pipeline(ORenderer * renderer) {
     size_t dataSize = 0;
     file_read("src/shader/vert.glsl", NULL, &dataSize);
-    u8 *vertSource = malloc(dataSize);
+    u8 *vertSource = malloc(dataSize + 1);
     file_read("src/shader/vert.glsl", vertSource, &dataSize);
+    vertSource[dataSize] = '\0';
 
     OShader vert = renderer_shader_create(renderer, (OShaderDesc){
         .stage = O_SHADER_VERTEX,
         .entry = "main",
+        .name = "vert.glsl",
         .sourceSize = dataSize,
         .data.source = vertSource
     });
+
+    if (!HANDLE_IS_NULL(vert)) {
+    }
 
     free(vertSource);
     return vert.id != 0;
@@ -478,6 +485,8 @@ void renderer_destroy(ORenderer *renderer) {
     for (u32 i = 0; i < MAX_SURFACE_COUNT; i++) {
         surface_slot_release(renderer, &renderer->surfaceList.data[i]);
     }
+
+    if(renderer->shaderPool) renderer_shadermodule_destroy_all(renderer, renderer->shaderPool);
 
     if (renderer->device) {
         if (renderer->cmdPool) vkDestroyCommandPool(renderer->device, renderer->cmdPool, NULL);

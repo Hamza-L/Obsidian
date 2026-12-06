@@ -26,7 +26,11 @@ typedef struct {
     struct {
         u32 *entries;
         u32 count;
-    } freelist;
+    } freeList;
+    struct {
+        u32 *entries;
+        u32 count;
+    } filledList;
     MPOOL_ERR errCode;
 } MPool_;
 
@@ -36,16 +40,19 @@ MPool memory_pool_create(const u32 slot_size, const u32 max_count) {
     pool->count = 0;
     pool->commitedCount = max_count < INIT_POOL_SLOT_COUNT ? max_count : INIT_POOL_SLOT_COUNT;
     pool->maxCount = max_count;
-    pool->freelist.count = 0;
+    pool->freeList.count = 0;
+    pool->filledList.count = 0;
     pool->errCode = MPOOL_OK;
 
     pool->data = m_reserve((size_t)pool->maxCount * slot_size);
-    pool->freelist.entries = m_reserve(pool->maxCount * sizeof(u32));
+    pool->freeList.entries = m_reserve(pool->maxCount * sizeof(u32));
+    pool->filledList.entries = m_reserve(pool->maxCount * sizeof(u32));
     pool->generation = m_reserve(pool->maxCount * sizeof(u32));
 
     bool commitFailed = 0;
     commitFailed |= m_commit(pool->data, (size_t)pool->commitedCount * slot_size) == NULL;
-    commitFailed |= m_commit(pool->freelist.entries, pool->commitedCount * sizeof(u32)) == NULL;
+    commitFailed |= m_commit(pool->freeList.entries, pool->commitedCount * sizeof(u32)) == NULL;
+    commitFailed |= m_commit(pool->filledList.entries, pool->commitedCount * sizeof(u32)) == NULL;
     commitFailed |= m_commit(pool->generation, pool->commitedCount * sizeof(u32)) == NULL;
 
     if (commitFailed) {
@@ -60,7 +67,8 @@ MPool memory_pool_create(const u32 slot_size, const u32 max_count) {
 void memory_pool_destroy(MPool pool_) {
     MPool_* pool = (MPool_*)pool_;
     m_release(pool->data, (size_t)pool->maxCount * pool->slotSize);
-    m_release(pool->freelist.entries, pool->maxCount * sizeof(u32));
+    m_release(pool->freeList.entries, pool->maxCount * sizeof(u32));
+    m_release(pool->filledList.entries, pool->maxCount * sizeof(u32));
     m_release(pool->generation, pool->maxCount * sizeof(u32));
     free(pool);
 }
@@ -69,9 +77,9 @@ MHandle memory_pool_item_acquire(MPool pool_) {
     MPool_* pool = (MPool_*)pool_;
 
     u32 freeslot = 0;
-    if (pool->freelist.count) {
-        freeslot = pool->freelist.entries[pool->freelist.count - 1];
-        pool->freelist.count--;
+    if (pool->freeList.count) {
+        freeslot = pool->freeList.entries[pool->freeList.count - 1];
+        pool->freeList.count--;
     } else {
         freeslot = pool->count;
     }
@@ -88,7 +96,7 @@ MHandle memory_pool_item_acquire(MPool pool_) {
 
         bool commitFailed = 0;
         commitFailed |= m_commit(pool->data, newCommitCount * pool->slotSize) == NULL;
-        commitFailed |= m_commit(pool->freelist.entries, newCommitCount * sizeof(u32)) == NULL;
+        commitFailed |= m_commit(pool->freeList.entries, newCommitCount * sizeof(u32)) == NULL;
         commitFailed |= m_commit(pool->generation, newCommitCount * sizeof(u32)) == NULL;
 
         if(commitFailed){
@@ -104,8 +112,51 @@ MHandle memory_pool_item_acquire(MPool pool_) {
         pool->count++;
     }
 
+    pool->filledList.entries[pool->filledList.count++] = freeslot;
     MHandle handle = {.age = pool->generation[freeslot], .id = freeslot + 1};
     return handle;
+}
+
+void memory_pool_item_remove(MPool pool_, MHandle handle) {
+    MPool_* pool = (MPool_*)pool_;
+
+    if (handle.id == 0) {
+        LOG_DEBUG("lookup with null handle");
+        return;
+    }
+
+    if (pool->generation[handle.id - 1] == handle.age) {
+        pool->generation[handle.id - 1]++; //invalidate all dangling handles
+        pool->freeList.entries[pool->freeList.count++] = handle.id - 1; //add to the free list
+        pool->filledList.entries[handle.id - 1] = pool->filledList.entries[--pool->filledList.count]; //remove from filled list
+        if(pool->errCode == MPOOL_OOM) pool->errCode = MPOOL_OK;
+    }
+}
+
+void *memory_pool_item_get(MPool pool_, MHandle handle) {
+    MPool_* pool = (MPool_*)pool_;
+    if (handle.id == 0) {
+        LOG_DEBUG("lookup with null handle");
+        return NULL;
+    }
+    if (pool->generation[handle.id - 1] == handle.age) {
+        return &pool->data[(handle.id - 1) * pool->slotSize];
+    }
+    return NULL;
+}
+
+bool memory_pool_is_valid(MPool pool_) {
+    MPool_* pool = (MPool_*)pool_;
+    return !pool->errCode;
+}
+
+void memory_pool_for_each_item(MPool pool_, MPoolIterFunc func, void* userData) {
+    MPool_* pool = (MPool_*)pool_;
+
+    for (size_t i = 0; i < pool->filledList.count; i++) {
+        uint8_t *data = &pool->data[pool->filledList.entries[i]];
+        func((void*)data, userData);
+    }
 }
 
 bool memory_pool_item_invalidate(MPool pool_, MHandle handle) {
@@ -132,30 +183,17 @@ bool memory_pool_item_recycle(MPool pool_, MHandle handle) {
     }
 
     if (pool->generation[handle.id - 1] == handle.age) {
-        LOG_DEBUG("recycling handle currently in use. Consider invalidating first.");
+        LOG_DEBUG("recycling handle currently in use. invalidate first.");
         return false;
     }
 
-    pool->freelist.entries[pool->freelist.count++] = handle.id - 1;
+    pool->freeList.entries[pool->freeList.count++] = handle.id - 1; //add to the free list
+    pool->filledList.entries[handle.id - 1] = pool->filledList.entries[--pool->filledList.count]; //remove from filled list
     if(pool->errCode == MPOOL_OOM) pool->errCode = MPOOL_OK;
     return true;
 }
 
-void memory_pool_item_remove(MPool pool_, MHandle handle) {
-    MPool_* pool = (MPool_*)pool_;
-
-    if (handle.id == 0) {
-        LOG_DEBUG("lookup with null handle");
-        return;
-    }
-
-    if (pool->generation[handle.id - 1] == handle.age) {
-        pool->generation[handle.id - 1]++;
-        pool->freelist.entries[pool->freelist.count++] = handle.id - 1;
-        if(pool->errCode == MPOOL_OOM) pool->errCode = MPOOL_OK;
-    }
-}
-
+// item_at skips the age check, so it can still reach an invalidated slot between the two.
 void *memory_pool_item_at(MPool pool_, u32 index) {
     MPool_* pool = (MPool_*)pool_;
     if (index == 0) {
@@ -169,21 +207,4 @@ void *memory_pool_item_at(MPool pool_, u32 index) {
     }
 
     return &pool->data[(index - 1) * pool->slotSize];
-}
-
-void *memory_pool_item_get(MPool pool_, MHandle handle) {
-    MPool_* pool = (MPool_*)pool_;
-    if (handle.id == 0) {
-        LOG_DEBUG("lookup with null handle");
-        return NULL;
-    }
-    if (pool->generation[handle.id - 1] == handle.age) {
-        return &pool->data[(handle.id - 1) * pool->slotSize];
-    }
-    return NULL;
-}
-
-bool memory_pool_is_valid(MPool pool_) {
-    MPool_* pool = (MPool_*)pool_;
-    return !pool->errCode;
 }

@@ -151,12 +151,13 @@ typedef struct OImageDesc {
 
 typedef struct OShaderDesc {
     struct {
-        const uint8_t * source;
-        const void * binary;
+        uint8_t * source;
+        uint8_t * binary;
     } data;
     size_t binarySize;
     size_t sourceSize;
     const char * entry;
+    const char * name;
     OShaderStage stage;
 } OShaderDesc;
 
