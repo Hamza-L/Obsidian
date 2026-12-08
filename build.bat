@@ -110,6 +110,9 @@ exit /b 0
 rem --- FreeType, built from source with the app's CRT (/MDd) -----------------
 :deps_freetype
 if exist external\freetype-build\Debug\freetyped.lib exit /b 0
+setlocal
+set CFLAGS=
+set LDFLAGS=
 call :require cmake "Install CMake from https://cmake.org/download/ and add it to PATH."
 if errorlevel 1 exit /b 1
 echo DEPS FreeType v%FREETYPE_VERSION% (building from source)
@@ -144,6 +147,9 @@ exit /b 0
 rem --- glslang, built from source with the app's CRT (/MDd) ------------------
 :deps_glslang
 if exist external\glslang\lib\glslangd.lib exit /b 0
+setlocal
+set CFLAGS=
+set LDFLAGS=
 call :require cmake "Install CMake from https://cmake.org/download/ and add it to PATH."
 if errorlevel 1 exit /b 1
 echo DEPS glslang %GLSLANG_VERSION% (building from source)
