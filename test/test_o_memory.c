@@ -12,7 +12,57 @@ static bool handle_valid(MHandle h) {
     return h.id != 0;
 }
 
+typedef struct {
+    uint64_t visits, sum;
+} Tally;
+
+static void tally_item(void *slot, void *userData) {
+    Tally *t = userData;
+    t->visits++;
+    t->sum += ((Item *)slot)->a;
+}
+
+static Tally tally_pool(MPool pool) {
+    Tally t = {0};
+    memory_pool_for_each_item(pool, tally_item, &t);
+    return t;
+}
+
+static void test_o_memory_for_each(void) {
+    MPool pool = memory_pool_create(sizeof(Item), 1024);
+    enum { count = 100 };
+    MHandle handles[count];
+    Tally live = {0};
+    for (int i = 0; i < count; i++) {
+        handles[i] = memory_pool_item_acquire(pool);
+        *(Item *)memory_pool_item_get(pool, handles[i]) = (Item){(uint64_t)i, 0, 0};
+    }
+    for (int i = 0; i < count; i++) {
+        if (i % 3 == 0) {
+            memory_pool_item_remove(pool, handles[i]);
+        } else {
+            live.visits++;
+            live.sum += (uint64_t)i;
+        }
+    }
+    Tally t = tally_pool(pool);
+    CHECK(t.visits == live.visits && t.sum == live.sum);
+
+    CHECK(memory_pool_item_invalidate(pool, handles[1]));
+    t = tally_pool(pool);
+    CHECK(t.visits == live.visits && t.sum == live.sum);
+
+    CHECK(memory_pool_item_recycle(pool, handles[1]));
+    CHECK(!memory_pool_item_recycle(pool, handles[1]));
+    t = tally_pool(pool);
+    CHECK(t.visits == live.visits - 1 && t.sum == live.sum - 1);
+
+    memory_pool_destroy(pool);
+}
+
 void test_o_memory(void) {
+    test_o_memory_for_each();
+
     MPool pool = memory_pool_create(sizeof(Item), 1024);
     CHECK(pool != NULL);
     CHECK(memory_pool_is_valid(pool));

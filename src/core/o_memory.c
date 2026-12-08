@@ -27,10 +27,6 @@ typedef struct {
         u32 *entries;
         u32 count;
     } freeList;
-    struct {
-        u32 *entries;
-        u32 count;
-    } filledList;
     MPOOL_ERR errCode;
 } MPool_;
 
@@ -41,18 +37,15 @@ MPool memory_pool_create(const u32 slot_size, const u32 max_count) {
     pool->commitedCount = max_count < INIT_POOL_SLOT_COUNT ? max_count : INIT_POOL_SLOT_COUNT;
     pool->maxCount = max_count;
     pool->freeList.count = 0;
-    pool->filledList.count = 0;
     pool->errCode = MPOOL_OK;
 
     pool->data = m_reserve((size_t)pool->maxCount * slot_size);
     pool->freeList.entries = m_reserve(pool->maxCount * sizeof(u32));
-    pool->filledList.entries = m_reserve(pool->maxCount * sizeof(u32));
     pool->generation = m_reserve(pool->maxCount * sizeof(u32));
 
     bool commitFailed = 0;
     commitFailed |= m_commit(pool->data, (size_t)pool->commitedCount * slot_size) == NULL;
     commitFailed |= m_commit(pool->freeList.entries, pool->commitedCount * sizeof(u32)) == NULL;
-    commitFailed |= m_commit(pool->filledList.entries, pool->commitedCount * sizeof(u32)) == NULL;
     commitFailed |= m_commit(pool->generation, pool->commitedCount * sizeof(u32)) == NULL;
 
     if (commitFailed) {
@@ -68,7 +61,6 @@ void memory_pool_destroy(MPool pool_) {
     MPool_* pool = (MPool_*)pool_;
     m_release(pool->data, (size_t)pool->maxCount * pool->slotSize);
     m_release(pool->freeList.entries, pool->maxCount * sizeof(u32));
-    m_release(pool->filledList.entries, pool->maxCount * sizeof(u32));
     m_release(pool->generation, pool->maxCount * sizeof(u32));
     free(pool);
 }
@@ -112,7 +104,7 @@ MHandle memory_pool_item_acquire(MPool pool_) {
         pool->count++;
     }
 
-    pool->filledList.entries[pool->filledList.count++] = freeslot;
+    pool->generation[freeslot]++;
     MHandle handle = {.age = pool->generation[freeslot], .id = freeslot + 1};
     return handle;
 }
@@ -128,7 +120,6 @@ void memory_pool_item_remove(MPool pool_, MHandle handle) {
     if (pool->generation[handle.id - 1] == handle.age) {
         pool->generation[handle.id - 1]++; //invalidate all dangling handles
         pool->freeList.entries[pool->freeList.count++] = handle.id - 1; //add to the free list
-        pool->filledList.entries[handle.id - 1] = pool->filledList.entries[--pool->filledList.count]; //remove from filled list
         if(pool->errCode == MPOOL_OOM) pool->errCode = MPOOL_OK;
     }
 }
@@ -153,9 +144,8 @@ bool memory_pool_is_valid(MPool pool_) {
 void memory_pool_for_each_item(MPool pool_, MPoolIterFunc func, void* userData) {
     MPool_* pool = (MPool_*)pool_;
 
-    for (size_t i = 0; i < pool->filledList.count; i++) {
-        uint8_t *data = &pool->data[pool->filledList.entries[i]];
-        func((void*)data, userData);
+    for (u32 i = 0; i < pool->count; i++) {
+        if (pool->generation[i] & 1) func(&pool->data[(size_t)i * pool->slotSize], userData);
     }
 }
 
@@ -168,7 +158,7 @@ bool memory_pool_item_invalidate(MPool pool_, MHandle handle) {
     }
 
     if (pool->generation[handle.id - 1] == handle.age) {
-        pool->generation[handle.id - 1]++;
+        pool->generation[handle.id - 1] += 2;
         return true;
     }
     return false;
@@ -187,8 +177,13 @@ bool memory_pool_item_recycle(MPool pool_, MHandle handle) {
         return false;
     }
 
+    if (!(pool->generation[handle.id - 1] & 1)) {
+        LOG_DEBUG("recycling a slot that is already free");
+        return false;
+    }
+
+    pool->generation[handle.id - 1]++;
     pool->freeList.entries[pool->freeList.count++] = handle.id - 1; //add to the free list
-    pool->filledList.entries[handle.id - 1] = pool->filledList.entries[--pool->filledList.count]; //remove from filled list
     if(pool->errCode == MPOOL_OOM) pool->errCode = MPOOL_OK;
     return true;
 }
