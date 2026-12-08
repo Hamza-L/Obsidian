@@ -596,6 +596,29 @@ void renderer_destroy(ORenderer *renderer){
     renderer->retireList.count = 0;
 }
 
+static bool shader_desc_is_valid(OShaderDesc desc) {
+    if (!desc.data.binary != !desc.binarySize) {
+        LOG_ERROR("shader binary pointer and size must be provided together");
+        return false;
+    }
+    if (!desc.data.source != !desc.sourceSize) {
+        LOG_ERROR("shader source pointer and size must be provided together");
+        return false;
+    }
+    if (!desc.data.binary && !desc.data.source) {
+        LOG_ERROR("no shader data provided. Cannot create shader");
+        return false;
+    }
+    if (!desc.entry || !desc.entry[0]) {
+        LOG_ERROR("no shader entry point provided. Cannot create shader");
+        return false;
+    }
+    if (desc.data.binary && desc.data.source) {
+        LOG_INFO("both binary and source shader data provided. using binary");
+    }
+    return true;
+}
+
 OShader renderer_shader_create(ORenderer *renderer, OShaderDesc desc) {
     if (!shader_desc_is_valid(desc)) return (OShader){0};
 

@@ -4,7 +4,6 @@
 #include "o_renderer.h"
 #include "o_memory.h"
 
-#include "renderer/o_renderer_internal.h"
 #include "renderer/backend/metal/o_b_metal_limits.h"
 #include "renderer/backend/metal/o_b_gpu_types.h"
 

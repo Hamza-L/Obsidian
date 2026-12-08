@@ -142,4 +142,4 @@ OInputEvent input_translate_event(void *platformEvent) {
     }
 }
 
-void input_platform_init(void) {}
+bool input_platform_gamepad_init(void) { return false; }
