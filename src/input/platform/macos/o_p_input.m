@@ -143,3 +143,12 @@ OInputEvent input_translate_event(void *platformEvent) {
 }
 
 bool input_platform_gamepad_init(void) { return false; }
+
+void input_get_printed_gamepad_event(OGamepadEvent event, char *buffer, size_t *size) {
+    (void)event;
+    if (!buffer) {
+        if (size) *size = 1;
+        return;
+    }
+    buffer[0] = '\0';
+}

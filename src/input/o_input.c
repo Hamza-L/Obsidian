@@ -39,7 +39,7 @@ OInputSubscriber *input_subscribe(const OInputCallbacks callbacks, void *user_da
         s->user_data = user_data;
         s->online = true;
 
-        if (!g_input.optional.gamepadSystemInitialized) {
+        if (!g_input.optional.gamepadSystemInitialized && s->callbacks.on_gamepad_input) {
             s->callbacks.on_gamepad_input = NULL; //clear gamepad subscriber if not supported
             LOG_ERROR("input_subscribe: gamepad input callback added but gamepad input system not initialized");
         }
@@ -89,7 +89,8 @@ static inline void trace(OInputEvent event) {
         if (!INPUT_GAMEPAD_TRACE) return;
         char out[255];
         for (int i = 0; i < MAX_GAMEPAD_CONTROLLERS; i++) {
-            if(event.data.gamepad[i].online) input_get_printed_gamepad_event(event.data.gamepad[i], out, NULL);
+            if (!event.data.gamepad[i].online) continue;
+            input_get_printed_gamepad_event(event.data.gamepad[i], out, NULL);
             fprintf(stderr, "%s\n", out);
         }
         break;
@@ -104,7 +105,7 @@ static inline void dispatch_text(OInputSubscriber *s, OTextEvent text) {
 
 void input_dispatch_event(OInputEvent event) {
     if(event.kind == O_INPUT_NONE) return;
-    if(event.kind == O_INPUT_GAMEPAD && g_input.optional.gamepadSystemInitialized) trace(event);
+    trace(event);
     for (u32 i = 0; i < MAX_INPUT_SUBSCRIBERS; i++) {
         OInputSubscriber *s = &g_input.subscribers[i];
         if (!s->online) continue;
@@ -120,15 +121,14 @@ void input_dispatch_event(OInputEvent event) {
         case O_INPUT_MOUSE_DOWN: if (cb->on_mouse_down) cb->on_mouse_down(s, event.data.button, s->user_data); break;
         case O_INPUT_MOUSE_UP: if (cb->on_mouse_up) cb->on_mouse_up(s, event.data.button, s->user_data); break;
         case O_INPUT_MOUSE_SCROLL: if (cb->on_mouse_scroll) cb->on_mouse_scroll(s, event.data.scroll, s->user_data); break;
-        case O_INPUT_GAMEPAD: {
+        case O_INPUT_GAMEPAD:
             if (cb->on_gamepad_input) {
-                for (int i = 0; i < MAX_GAMEPAD_CONTROLLERS; i++) {
-                    if(event.data.gamepad[i].online) cb->on_gamepad_input(s, event.data.gamepad[i], s->user_data);
+                for (int pad = 0; pad < MAX_GAMEPAD_CONTROLLERS; pad++) {
+                    if(event.data.gamepad[pad].online) cb->on_gamepad_input(s, event.data.gamepad[pad], s->user_data);
                 }
             }
             break;
         default: break;
-        }
         }
     }
 }

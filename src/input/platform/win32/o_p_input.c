@@ -24,15 +24,16 @@
 
 typedef DWORD WINAPI xinput_get_state(DWORD dwUserIndex, XINPUT_STATE* pState);
 typedef DWORD WINAPI xinput_set_state(DWORD dwUserIndex, XINPUT_VIBRATION* pVibration);
-static xinput_get_state *XInputGetState_;
-xinput_set_state *XInputSetState_;
-#define XInputGetState XInputGetState_
-#define XInputSetState XInputSetState_
 
 #define UNUSED(obj) (void)obj
 
-DWORD WINAPI xinput_get_state_stub(DWORD dwUserIndex, XINPUT_STATE *pState) {UNUSED(dwUserIndex); UNUSED(pState); return 0;}
-DWORD WINAPI xinput_set_state_stub(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) {UNUSED(dwUserIndex); UNUSED(pVibration); return 0;}
+static DWORD WINAPI xinput_get_state_stub(DWORD dwUserIndex, XINPUT_STATE *pState) {UNUSED(dwUserIndex); UNUSED(pState); return ERROR_DEVICE_NOT_CONNECTED;}
+static DWORD WINAPI xinput_set_state_stub(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) {UNUSED(dwUserIndex); UNUSED(pVibration); return ERROR_DEVICE_NOT_CONNECTED;}
+
+static xinput_get_state *XInputGetState_ = xinput_get_state_stub;
+static xinput_set_state *XInputSetState_ = xinput_set_state_stub;
+#define XInputGetState XInputGetState_
+#define XInputSetState XInputSetState_
 
 static struct {
     f32 last_x, last_y;
@@ -305,12 +306,8 @@ void input_get_printed_gamepad_event(OGamepadEvent event, char *buffer, size_t *
     buffer[9 * MAX_LINE_LENGTH] = '\0';
 }
 
-// not needed for win32. oinput is coupled to owindow in win32 which owns the wndproc
 bool input_platform_gamepad_init(void) {
     fprintf(stderr, "Initializing gamepad input system.....\t");
-    XInputGetState_ = xinput_get_state_stub;
-    XInputSetState_ = xinput_set_state_stub;
-
     HMODULE xinputLib = LoadLibrary(XINPUT_DLL);
     if (xinputLib) {
         XInputGetState_ = (xinput_get_state *)GetProcAddress(xinputLib, "XInputGetState");
