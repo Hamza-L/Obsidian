@@ -65,19 +65,6 @@ ifeq ($(ASAN),1)
 LDLIBS += clang_rt.asan-x86_64.lib
 endif
 
-# --- Graphics backend ------------------------------------------------------
-# `make GFX_BACKEND=d3d11` builds the D3D11 backend; the default is Vulkan.
-GFX_BACKEND ?= vulkan
-
-ifeq ($(GFX_BACKEND),d3d11)
-CFLAGS += -DGFX_BACKEND_D3D11
-LDLIBS += -ld3dcompiler.lib
-LDLIBS += -ldxguid.lib
-else ifneq ($(GFX_BACKEND),vulkan)
-$(error Unknown GFX_BACKEND '$(GFX_BACKEND)'. Use vulkan or d3d11)
-endif
-
-ifeq ($(GFX_BACKEND),vulkan)
 # --- Dependencies: Vulkan-Headers (headers only) --------------------------
 VULKAN_HEADERS_VERSION ?= 1.4.365
 VULKAN_HEADERS_DIR := external/vulkan-headers
@@ -138,7 +125,6 @@ $(VULKAN_HEADERS_MARKER):
 	@$(call mkdir_p,external)
 	@powershell -NoProfile -Command "Move-Item -Force '$(BUILD_DIR)/deps/Vulkan-Headers-$(VULKAN_HEADERS_VERSION)' '$(VULKAN_HEADERS_DIR)'"
 
-endif # GFX_BACKEND == vulkan
 
 # --- Dependencies: FreeType (built from upstream source) ------------------
 # Built once via CMake+MSBuild; the produced .lib is the marker, so a second

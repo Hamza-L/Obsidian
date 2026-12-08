@@ -5,11 +5,10 @@ rem   build.bat          build build\Obsidian.exe
 rem   build.bat test     build and run build\Obsidian_test.exe
 rem   build.bat clean    remove build\
 rem
-rem Options, set in the environment (e.g. "set GFX_BACKEND=d3d11" before calling):
+rem Options, set in the environment (e.g. "set ASAN=1" before calling):
 rem   RENDERER_VALIDATION=1   graphics API validation (default 1)
 rem   ASAN=0                  AddressSanitizer (default 0)
 rem   V=0                     print every command (default 0)
-rem   GFX_BACKEND=vulkan      vulkan or d3d11 (default vulkan)
 
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
@@ -17,7 +16,6 @@ cd /d "%~dp0"
 if not defined RENDERER_VALIDATION set RENDERER_VALIDATION=1
 if not defined ASAN set ASAN=0
 if not defined V set V=0
-if not defined GFX_BACKEND set GFX_BACKEND=vulkan
 
 set APP=Obsidian
 set BUILD_DIR=build
@@ -64,21 +62,13 @@ if errorlevel 1 exit /b 1
 set CFLAGS=%CFLAGS% -Iexternal/freetype/include/freetype2
 set LDLIBS=%LDLIBS% external/freetype-build/Debug/freetyped.lib
 
-if "%GFX_BACKEND%"=="d3d11" (
-    set CFLAGS=!CFLAGS! -DGFX_BACKEND_D3D11
-    set LDLIBS=!LDLIBS! -ld3dcompiler.lib -ldxguid.lib
-) else if "%GFX_BACKEND%"=="vulkan" (
-    call :deps_vulkan_headers
-    if errorlevel 1 exit /b 1
-    call :deps_glslang
-    if errorlevel 1 exit /b 1
-    set CFLAGS=!CFLAGS! -Iexternal/vulkan-headers/include
-    set CFLAGS=!CFLAGS! -isystem external/glslang/include -isystem external/glslang/include/glslang/Include
-    set LDLIBS=!LDLIBS! external/glslang/lib/glslangd.lib external/glslang/lib/glslang-default-resource-limitsd.lib
-) else (
-    echo Unknown GFX_BACKEND '%GFX_BACKEND%'. Use vulkan or d3d11 1>&2
-    exit /b 1
-)
+call :deps_vulkan_headers
+if errorlevel 1 exit /b 1
+call :deps_glslang
+if errorlevel 1 exit /b 1
+set CFLAGS=%CFLAGS% -Iexternal/vulkan-headers/include
+set CFLAGS=%CFLAGS% -isystem external/glslang/include -isystem external/glslang/include/glslang/Include
+set LDLIBS=%LDLIBS% external/glslang/lib/glslangd.lib external/glslang/lib/glslang-default-resource-limitsd.lib
 
 if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 
